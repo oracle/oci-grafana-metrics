@@ -4,10 +4,12 @@ package plugin
 
 import (
 	"context"
+	"crypto/rsa"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 
@@ -418,10 +420,10 @@ func OCILoadSettings(req backend.DataSourceInstanceSettings) (*OCIConfigFile, er
 }
 
 // getConfigProvider configures the OCI Datasource based on the provided environment and tenancy mode.
-// It supports two environments: "local" and "OCI Instance".
+// It supports three environments: "local", "OCI Instance" and "OCI Session".
 //
 // Parameters:
-// - environment: A string indicating the environment type ("local" or "OCI Instance").
+// - environment: A string indicating the environment type ("local", "OCI Instance" or "OCI Session").
 // - tenancymode: A string indicating the tenancy mode ("singletenancy" or "multitenancy").
 // - req: A backend.DataSourceInstanceSettings object containing the datasource instance settings.
 //
@@ -439,6 +441,11 @@ func OCILoadSettings(req backend.DataSourceInstanceSettings) (*OCIConfigFile, er
 // For "OCI Instance" environment:
 // - Configures using Instance Principal.
 // - Optionally configures cross-tenancy instance principal if Xtenancy_0 is set.
+// - Creates OCI monitoring and identity clients.
+// - Stores the configured clients in the tenancyAccess map.
+//
+// For "OCI Session" environment:
+// - Configures using the session token profile of an OCI config file.
 // - Creates OCI monitoring and identity clients.
 // - Stores the configured clients in the tenancyAccess map.
 //
@@ -596,7 +603,125 @@ func (o *OCIDatasource) getConfigProvider(environment string, tenancymode string
 		}
 		return nil
 
+	case "OCI Session":
+		log.DefaultLogger.Debug("Configuring using a session token profile")
+		configProvider, err := sessionTokenConfigProvider(o.settings.SessionConfigFile, o.settings.SessionProfile)
+		if err != nil {
+			backend.Logger.Error("failed to load session token profile", "method", "getConfigProvider", "error", err)
+			return errors.New("error with session token profile")
+		}
+		monitoringClient, err := monitoring.NewMonitoringClientWithConfigurationProvider(configProvider)
+		if err != nil {
+			backend.Logger.Error("failed to create monitoring client", "method", "getConfigProvider", "profile", SingleTenancyKey, "error", err)
+			return errors.New("error with client")
+		}
+		identityClient, err := identity.NewIdentityClientWithConfigurationProvider(configProvider)
+		if err != nil {
+			return errors.New("Error creating identity client")
+		}
+		o.tenancyAccess[SingleTenancyKey] = &TenancyAccess{
+			monitoringClient: monitoringClient,
+			identityClient:   identityClient,
+			config:           configProvider,
+			regionClients:    make(map[string]*monitoring.MonitoringClient),
+		}
+		return nil
+
 	default:
 		return errors.New("unknown environment type")
 	}
+}
+
+// sessionTokenProfile signs with the session token profile in an OCI config
+// file. The SDK's file provider caches the config file for the life of the
+// process, so this one reads the config, key and token again for every
+// request: whatever keeps the session fresh only has to replace the files.
+type sessionTokenProfile struct {
+	configFile string
+	profile    string
+}
+
+func sessionTokenConfigProvider(configFile string, profile string) (common.ConfigurationProvider, error) {
+	if configFile == "" {
+		return nil, errors.New("the session config file is not set")
+	}
+	if profile == "" {
+		profile = "DEFAULT"
+	}
+	p := sessionTokenProfile{configFile: configFile, profile: profile}
+	if ok, err := common.IsConfigurationProviderValid(p); !ok {
+		return nil, err
+	}
+	return p, nil
+}
+
+// value returns one key of the profile, read from the config file now.
+func (p sessionTokenProfile) value(key string) (string, error) {
+	data, err := os.ReadFile(p.configFile)
+	if err != nil {
+		return "", err
+	}
+	section := ""
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			section = line[1 : len(line)-1]
+			continue
+		}
+		if k, v, ok := strings.Cut(line, "="); ok && section == p.profile && strings.TrimSpace(k) == key {
+			return strings.TrimSpace(v), nil
+		}
+	}
+	return "", fmt.Errorf("profile %s of %s has no %s", p.profile, p.configFile, key)
+}
+
+// file returns the content of the file a key of the profile names.
+func (p sessionTokenProfile) file(key string) ([]byte, error) {
+	path, err := p.value(key)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+}
+
+func (p sessionTokenProfile) KeyID() (string, error) {
+	token, err := p.file("security_token_file")
+	if err != nil {
+		return "", err
+	}
+	return "ST$" + strings.TrimSpace(string(token)), nil
+}
+
+func (p sessionTokenProfile) PrivateRSAKey() (*rsa.PrivateKey, error) {
+	key, err := p.file("key_file")
+	if err != nil {
+		return nil, err
+	}
+	return common.PrivateKeyFromBytes(key, nil)
+}
+
+func (p sessionTokenProfile) TenancyOCID() (string, error) {
+	return p.value("tenancy")
+}
+
+func (p sessionTokenProfile) Region() (string, error) {
+	return p.value("region")
+}
+
+// A session token names its own user and is signed for without a fingerprint.
+func (p sessionTokenProfile) UserOCID() (string, error) {
+	return "", nil
+}
+
+func (p sessionTokenProfile) KeyFingerprint() (string, error) {
+	return "", nil
+}
+
+func (p sessionTokenProfile) AuthType() (common.AuthConfig, error) {
+	return common.AuthConfig{AuthType: common.UnknownAuthenticationType}, nil
+}
+
+// Refreshable makes the SDK sign again and retry when a request gets a 401.
+func (p sessionTokenProfile) Refreshable() bool {
+	return true
 }

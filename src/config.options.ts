@@ -20,10 +20,12 @@ import { SelectableValue } from '@grafana/data';
  *
  * @property {string} OCI_USER - Represents the 'local' authentication method, where OCI user credentials are used.
  * @property {string} OCI_INSTANCE - Represents the 'OCI Instance' authentication method, where the Grafana instance is running within an OCI environment and uses instance principals.
+ * @property {string} OCI_SESSION - Represents the 'OCI Session' authentication method, where the plugin signs with the session token profile of an OCI config file.
  */
 export enum AuthProviders {
   OCI_USER = 'local',
   OCI_INSTANCE = 'OCI Instance',
+  OCI_SESSION = 'OCI Session',
 }
 
 /**
@@ -48,7 +50,7 @@ export const namespaces = ['oci_computeagent', 'oci_blockstore', 'oci_lbaas', 'o
  * // Example usage:
  * // const myEnvironment = environments[1]; // 'OCI Instance'
  */
-export const environments = ['local', 'OCI Instance'];
+export const environments = ['local', 'OCI Instance', 'OCI Session'];
 
 /**
  * @enum TenancyChoices
@@ -104,5 +106,10 @@ export const AuthProviderOptions = [
     label: 'OCI Instance',
     value: AuthProviders.OCI_INSTANCE,
     description: 'The grafana instance is configured in OCI environment',
+  },
+  {
+    label: 'OCI Session',
+    value: AuthProviders.OCI_SESSION,
+    description: 'The grafana instance reads a session token profile from an OCI config file',
   },
 ] as Array<SelectableValue<string>>;

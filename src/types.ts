@@ -251,6 +251,8 @@ export const defaultQuery: Partial<OCIQuery> = {};
 export interface OCIDataSourceOptions extends DataSourceJsonData {
   tenancyName: string; // name of the base tenancy
   environment?: string; // oci-cli, oci-instance
+  sessionconfigfile?: string;
+  sessionprofile?: string;
   tenancymode?: string; // multi-profile, cross-tenancy-policy
   xtenancy0: string;
 

@@ -148,6 +148,33 @@ export class ConfigEditor extends PureComponent<Props, State> {
       </InlineField>
             </>
         )}
+        {options.jsonData.environment === AuthProviders.OCI_SESSION && (
+          <>
+            <InlineField
+              label="Config file"
+              labelWidth={28}
+              tooltip="Absolute path, on the Grafana server, of the OCI config file holding the session token profile"
+            >
+              <Input
+                className="width-30"
+                value={options.jsonData.sessionconfigfile}
+                onChange={onUpdateDatasourceJsonDataOption(this.props, 'sessionconfigfile')}
+              />
+            </InlineField>
+            <InlineField
+              label="Config profile (optional)"
+              labelWidth={28}
+              tooltip="Profile in the config file. Defaults to DEFAULT"
+            >
+              <Input
+                className="width-30"
+                placeholder="DEFAULT"
+                value={options.jsonData.sessionprofile}
+                onChange={onUpdateDatasourceJsonDataOption(this.props, 'sessionprofile')}
+              />
+            </InlineField>
+          </>
+        )}
 
 {/**
  * --------------------------------------------------------------------------
