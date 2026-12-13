@@ -42,6 +42,9 @@ type OCIDatasourceSettings struct {
 
 	Xtenancy_0 string `json:"xtenancy0,omitempty"`
 
+	SessionConfigFile string `json:"sessionconfigfile,omitempty"`
+	SessionProfile    string `json:"sessionprofile,omitempty"`
+
 	CustomRegion_0 string `json:"customregion0,omitempty"`
 	CustomRegion_1 string `json:"customregion1,omitempty"`
 	CustomRegion_2 string `json:"customregion2,omitempty"`

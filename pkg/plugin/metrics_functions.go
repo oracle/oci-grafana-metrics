@@ -202,6 +202,9 @@ func (o *OCIDatasource) FetchTenancyOCID(takey string) (string, error) {
 	if tenancymode == "multitenancy" && tenv == "OCI Instance" {
 		return "", errors.New("Multitenancy mode using instance principals is not implemented yet.")
 	}
+	if tenancymode == "multitenancy" && tenv == "OCI Session" {
+		return "", errors.New("Multitenancy mode using a session token profile is not implemented.")
+	}
 
 	if tenancymode == "multitenancy" {
 		if len(takey) <= 0 || takey == NoTenancy {
